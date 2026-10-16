@@ -32,11 +32,11 @@ A household in Delhi, India, has a 10 kWh / 5 kW battery, a rooftop PV system, a
 
 ## 4. Methods
 
-1. **Tabular Q-learning** (`qlearning_v8.py`): binned (price, relative-price, SoC, hour, weekday) table, daily savings-vs-no-battery update.
+1. **DQN** (`dqn_dispatch.py`): MLP 8-128-128-3 Q-network, replay buffer, target network (soft update); continuous 8-dim state.
 
-2. **DQN** (`dqn_dispatch.py`): MLP 8-128-128-3 Q-network, replay buffer, target network (soft update); continuous 8-dim state.
+2. **PPO** (`ppo_dispatch.py`, Stable-Baselines3): MlpPolicy 128x128, gamma 0.99, lr 3e-4, n_steps 2048, batch 64, n_epochs 10, clip 0.2, ent_coef 0.01.
 
-3. **PPO** (`ppo_dispatch.py`, Stable-Baselines3): MlpPolicy 128x128, gamma 0.99, lr 3e-4, n_steps 2048, batch 64, n_epochs 10, clip 0.2, ent_coef 0.01.
+3. **SAC** (`sac_dispatch.py`, discrete-action variant): categorical policy with twin Q-critics, target critics (Polyak) and automatic entropy-temperature tuning. Discrete-action SAC follows Christodoulakis et al. (2020); the standard SAC is defined for continuous actions.
 
 
 PPO hyperparameters were chosen by a validation sweep (best: `{'learning_rate': 0.001, 'ent_coef': 0.01}`); full sweep in `results/training/ppo_sweep.json`.
@@ -56,9 +56,9 @@ PPO hyperparameters were chosen by a validation sweep (best: `{'learning_rate': 
 | no battery | 3270.0 | 0.0 | 0.0 | 0.0 | 0.0 |  |  | 1 |
 | rule-based (fixed) | 2804.5 | 14.2 | 0.0 | 14.2 | 14.2 |  |  | 1 |
 | percentile heuristic (X=25) | 2763.9 | 15.5 | 0.0 | 15.5 | 15.5 |  |  | 1 |
-| Q-learning (tabular) | 2114.1 | 35.3 | 3.44 | 29.5 | 40.2 | 9.0 | 228480 | 5 |
 | DQN | 1520.6 | 53.5 | 10.21 | 33.7 | 61.2 | 411.0 | 342720 | 5 |
 | PPO | 614.3 | 81.2 | 1.36 | 79.5 | 83.3 | 387.0 | 150000 | 5 |
+| SAC (discrete) | 1345.6 | 58.9 | 5.44 | 52.1 | 68.5 | 1090.0 | 80000 | 5 |
 | DP optimum (foresight) | 543.4 | 83.4 | 0.0 | 83.4 | 83.4 |  |  | 1 |
 
 Figures (in `results/figures/`):
@@ -74,9 +74,9 @@ Figures (in `results/figures/`):
 - **Best learned policy:** PPO at 81.2% mean test savings.
 - **Gap to DP optimum:** DP saves 83.4%; PPO closes 97% of that gap.
 - **vs heuristics:** best heuristic saves 15.5%, so the best RL policy adds 65.7 percentage points.
-- **Q-learning stability:** 5 seeds; checkpoints chosen at [40, 20, 35, 40, 35] (validation).
 - **DQN stability:** 5 seeds; checkpoints chosen at [10, 10, 15, 10, 10] (validation).
 - **PPO stability:** 5 seeds; checkpoints chosen at [150000, 70000, 130000, 110000, 80000] (validation).
+- **SAC stability:** 5 seeds; checkpoints chosen at [70000, 20000, 20000, 20000, 20000] (validation).
 
 ## 8. Limitations
 

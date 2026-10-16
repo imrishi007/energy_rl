@@ -1,10 +1,11 @@
 """One-command runner: trains every method for every seed, then compares.
 
 Order:
-  phase A  PPO hyperparameter sweep (4 combos, parallel) + Q-learning seeds + DQN seeds
+  phase A  PPO hyperparameter sweep (4 combos) + DQN seeds
   phase B  PPO seeds (uses the sweep-selected config)
-  phase C  compare_all.py  -> results/comparison.{csv,md}
-  phase D  make_figures.py -> results/figures/*.png
+  phase C  SAC seeds (discrete-action SAC)
+  phase D  compare_all.py  -> results/comparison.{csv,md}
+  phase E  make_figures.py -> results/figures/*.png, make_report.py -> docs/report.md
 
 Run: python scripts/run_all.py
 """
@@ -50,9 +51,7 @@ def main():
             for i in range(4)]
     jobs += [(f"dqn_seed{s}", ["scripts/dqn_dispatch.py", "--seed", str(s), "--device", "cpu"])
              for s in C.SEEDS]
-    jobs += [(f"qlearning_seed{s}", ["scripts/qlearning_v8.py", "--seed", str(s)])
-             for s in C.SEEDS]
-    parallel(jobs, workers=6)
+    parallel(jobs, workers=5)
     sh(["scripts/ppo_dispatch.py", "--aggregate-sweep"], "ppo_sweep_aggregate")
 
     # Phase B
@@ -61,9 +60,14 @@ def main():
     parallel(jobs, workers=5)
 
     # Phase C
-    sh(["scripts/compare_all.py"], "compare_all")
+    jobs = [(f"sac_seed{s}", ["scripts/sac_dispatch.py", "--seed", str(s), "--threads", "2"])
+            for s in C.SEEDS]
+    parallel(jobs, workers=5)
 
     # Phase D
+    sh(["scripts/compare_all.py"], "compare_all")
+
+    # Phase E
     sh(["scripts/make_figures.py"], "make_figures")
     sh(["scripts/make_report.py"], "make_report")
 

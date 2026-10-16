@@ -1,0 +1,75 @@
+{
+  "method": "sac",
+  "seed": 3,
+  "config": {
+    "hidden": 128,
+    "gamma": 0.99,
+    "tau": 0.005,
+    "lr": 0.0003,
+    "alpha_lr": 0.0003,
+    "batch_size": 256,
+    "buffer_size": 300000,
+    "warmup": 2000,
+    "update_every": 4,
+    "init_alpha": 0.2,
+    "target_entropy_scale": 0.98,
+    "reward_scale": 0.05
+  },
+  "env_steps": 80000,
+  "train_time_s": 1087.2,
+  "best_step": 20000,
+  "best_val_cost": 3470.428104501111,
+  "best_val_savings_pct": 34.223233960652074,
+  "nb_val": 5276.06982445,
+  "curve": [
+    {
+      "timesteps": 10000,
+      "train_cost": 16078.906482678889,
+      "val_cost": 4182.641598763333,
+      "val_savings_pct": 20.72429406865651
+    },
+    {
+      "timesteps": 20000,
+      "train_cost": 15913.491089467778,
+      "val_cost": 3470.428104501111,
+      "val_savings_pct": 34.223233960652074
+    },
+    {
+      "timesteps": 30000,
+      "train_cost": 16133.662461935555,
+      "val_cost": 3539.291670526667,
+      "val_savings_pct": 32.91802822386609
+    },
+    {
+      "timesteps": 40000,
+      "train_cost": 16801.251432977777,
+      "val_cost": 3558.730015748889,
+      "val_savings_pct": 32.54960350870894
+    },
+    {
+      "timesteps": 50000,
+      "train_cost": 15862.214215034444,
+      "val_cost": 3579.2718215077775,
+      "val_savings_pct": 32.16026435205686
+    },
+    {
+      "timesteps": 60000,
+      "train_cost": 16317.185622687775,
+      "val_cost": 3625.787000115555,
+      "val_savings_pct": 31.278638821018202
+    },
+    {
+      "timesteps": 70000,
+      "train_cost": 16135.91076237,
+      "val_cost": 3590.1766808422226,
+      "val_savings_pct": 31.953579078789428
+    },
+    {
+      "timesteps": 80000,
+      "train_cost": 16320.91649858111,
+      "val_cost": 3601.0812423822226,
+      "val_savings_pct": 31.746899449769604
+    }
+  ],
+  "model_path": "C:\\Users\\Rishi\\Desktop\\energy-rl\\models\\sac_seed3.pt"
+}

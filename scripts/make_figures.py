@@ -16,8 +16,9 @@ from battery_env import load_data, no_battery_cost
 plt.rcParams.update({"figure.dpi": 130, "font.size": 9, "axes.grid": True,
                      "grid.alpha": 0.3})
 
-METHOD_LABEL = {"qlearning": "Q-learning", "dqn": "DQN", "ppo": "PPO"}
-METHOD_COLOR = {"qlearning": "#d97706", "dqn": "#2563eb", "ppo": "#059669"}
+METHOD_LABEL = {"dqn": "DQN", "ppo": "PPO", "sac": "SAC"}
+METHOD_COLOR = {"dqn": "#2563eb", "ppo": "#059669", "sac": "#7c3aed"}
+STEP_METHODS = ("ppo", "sac")   # methods whose training curve x-axis is timesteps
 
 
 def fig_dataset_week(data):
@@ -39,7 +40,7 @@ def fig_dataset_week(data):
 
 def fig_training_curves():
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.6))
-    for ax, method in zip(axes, ("qlearning", "dqn", "ppo")):
+    for ax, method in zip(axes, ("dqn", "ppo", "sac")):
         logs = []
         for seed in C.SEEDS:
             p = C.TRAINING_LOG / f"{method}_seed{seed}.json"
@@ -47,7 +48,7 @@ def fig_training_curves():
                 logs.append(json.loads(p.read_text()))
         if not logs:
             ax.set_title(f"{METHOD_LABEL[method]} (no runs)"); continue
-        xkey = "timesteps" if method == "ppo" else "epoch"
+        xkey = "timesteps" if method in STEP_METHODS else "epoch"
         xs, ys = [], []
         for lg in logs:
             c = lg.get("curve", [])
@@ -65,7 +66,7 @@ def fig_training_curves():
         ax.fill_between(grid, m - s, m + s, color=METHOD_COLOR[method], alpha=0.2,
                         label="±1 std")
         ax.set_title(f"{METHOD_LABEL[method]} ({len(xs)} seeds)")
-        ax.set_xlabel("Timesteps" if method == "ppo" else "Epoch")
+        ax.set_xlabel("Timesteps" if method in STEP_METHODS else "Epoch")
         ax.set_ylabel("Validation savings %")
         ax.legend(fontsize=7)
     fig.suptitle("Validation savings during training (mean ± std across seeds)", y=1.02)
@@ -80,9 +81,9 @@ def fig_test_savings_bar():
     for name, key, col in (("No battery", None, "#6b7280"),
                            ("Rule-based", "rule", "#9ca3af"),
                            ("Percentile", "percentile", "#a3a3a3"),
-                           ("Q-learning", "hourly_qlearning", METHOD_COLOR["qlearning"]),
                            ("DQN", "hourly_dqn", METHOD_COLOR["dqn"]),
                            ("PPO", "hourly_ppo", METHOD_COLOR["ppo"]),
+                           ("SAC", "hourly_sac", METHOD_COLOR["sac"]),
                            ("DP optimum", "dp", "#111827")):
         if key is None:
             labels.append(name); means.append(0.0); errs.append(0.0); colors.append(col)
@@ -122,8 +123,8 @@ def fig_example_day():
 
     order = [("dp", "DP optimum", "#111827"), ("rule", "Rule-based", "#9ca3af"),
              ("percentile", "Percentile", "#a3a3a3"),
-             ("qlearning", "Q-learning", METHOD_COLOR["qlearning"]),
-             ("dqn", "DQN", METHOD_COLOR["dqn"]), ("ppo", "PPO", METHOD_COLOR["ppo"])]
+             ("dqn", "DQN", METHOD_COLOR["dqn"]), ("ppo", "PPO", METHOD_COLOR["ppo"]),
+             ("sac", "SAC", METHOD_COLOR["sac"])]
     for key, lab, col in order:
         sk = f"{key}_soc"
         if sk in e.files:
@@ -144,9 +145,9 @@ def fig_cumulative_savings():
         ax.plot(x, nb_cum - np.cumsum(d["dp"]), label="DP optimum", color="#111827", lw=2)
     for name, key, col in (("Rule-based", "rule", "#9ca3af"),
                            ("Percentile", "percentile", "#a3a3a3"),
-                           ("Q-learning", "hourly_qlearning", METHOD_COLOR["qlearning"]),
                            ("DQN", "hourly_dqn", METHOD_COLOR["dqn"]),
-                           ("PPO", "hourly_ppo", METHOD_COLOR["ppo"])):
+                           ("PPO", "hourly_ppo", METHOD_COLOR["ppo"]),
+                           ("SAC", "hourly_sac", METHOD_COLOR["sac"])):
         if key in d.files:
             arr = d[key]
             mean = arr.mean(axis=0) if arr.ndim > 1 else arr

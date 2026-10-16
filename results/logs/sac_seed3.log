@@ -1,0 +1,10 @@
+  seed 3 step 10000/80000: train 16,079 val 4,183 (20.7%, best 4,183 @ 10000) [111s]
+  seed 3 step 20000/80000: train 15,913 val 3,470 (34.2%, best 3,470 @ 20000) [263s]
+  seed 3 step 30000/80000: train 16,134 val 3,539 (32.9%, best 3,470 @ 20000) [400s]
+  seed 3 step 40000/80000: train 16,801 val 3,559 (32.5%, best 3,470 @ 20000) [539s]
+  seed 3 step 50000/80000: train 15,862 val 3,579 (32.2%, best 3,470 @ 20000) [676s]
+  seed 3 step 60000/80000: train 16,317 val 3,626 (31.3%, best 3,470 @ 20000) [810s]
+  seed 3 step 70000/80000: train 16,136 val 3,590 (32.0%, best 3,470 @ 20000) [948s]
+  seed 3 step 80000/80000: train 16,321 val 3,601 (31.7%, best 3,470 @ 20000) [1087s]
+seed 3: best val Rs 3,470 @ step 20000 (34.2%) | saved C:\Users\Rishi\Desktop\energy-rl\models\sac_seed3.pt | 1087s
+seed 3: best val Rs 3,470 @ 20000 (34.2%) | 1087.2s

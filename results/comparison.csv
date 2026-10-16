@@ -2,7 +2,7 @@ policy,mean_cost_rs,mean_savings_pct,std_savings_pct,min_savings_pct,max_savings
 no battery,3270.0,0.0,0.0,0.0,0.0,,,1
 rule-based (fixed),2804.5,14.2,0.0,14.2,14.2,,,1
 percentile heuristic (X=25),2763.9,15.5,0.0,15.5,15.5,,,1
-Q-learning (tabular),2114.1,35.3,3.44,29.5,40.2,9.0,228480,5
 DQN,1520.6,53.5,10.21,33.7,61.2,411.0,342720,5
 PPO,614.3,81.2,1.36,79.5,83.3,387.0,150000,5
+SAC (discrete),1345.6,58.9,5.44,52.1,68.5,1090.0,80000,5
 DP optimum (foresight),543.4,83.4,0.0,83.4,83.4,,,1

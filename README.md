@@ -2,7 +2,7 @@
 
 A reinforcement-learning project for scheduling a grid-connected home battery
 under real Indian electricity prices and solar generation. The project compares
-tabular Q-learning, DQN, and PPO against rule-based baselines and a
+three deep-RL methods — DQN, PPO and SAC — against rule-based baselines and a
 dynamic-programming optimum on an identical environment and evaluation protocol.
 
 ## Dataset
@@ -43,9 +43,15 @@ Defined once in `scripts/battery_env.py` and shared by every method:
 
 - **Baselines** — no battery, fixed rule-based dispatch, percentile heuristic,
   and a dynamic-programming optimum with perfect foresight (upper bound).
-- **Q-learning** — tabular, discretized state.
-- **DQN** — PyTorch, epsilon-greedy.
-- **PPO** — Stable-Baselines3.
+- **DQN** — PyTorch, epsilon-greedy, 128x128 MLP with target network.
+- **PPO** — Stable-Baselines3, 128x128 MLP.
+- **SAC** — discrete-action Soft Actor-Critic: categorical policy with twin
+  Q-critics, target critics, and automatic entropy-temperature tuning. Standard
+  SAC targets continuous actions; the battery action space is discrete
+  (discharge / idle / charge), so the discrete-action variant is used.
+
+A tabular Q-learning implementation (`scripts/qlearning_v8.py`) is also included
+as an optional lightweight baseline, but it is not part of the main comparison.
 
 ## Evaluation protocol
 
@@ -63,29 +69,31 @@ No-battery cost: Rs 3,270.
 |---|---|---|---|---|---|
 | Rule-based (fixed) | 2,804 | 14.2% | — | — | 1 |
 | Percentile heuristic (X=25) | 2,764 | 15.5% | — | — | 1 |
-| Q-learning (tabular) | 2,114 | 35.3% | 3.4 pp | 9 s | 5 |
 | DQN | 1,521 | 53.5% | 10.2 pp | 411 s | 5 |
+| SAC (discrete-action) | 1,346 | 58.9% | 5.4 pp | 1,090 s | 5 |
 | PPO | 614 | 81.2% | 1.4 pp | 387 s | 5 |
 | DP optimum (foresight) | 543 | 83.4% | — | — | 1 |
 
-PPO is the best learned method: 81.2% mean savings, closing 97% of the gap to
-the dynamic-programming optimum, with low variance across seeds. Full details
-in `results/comparison.md`; figures in `results/figures/`.
+PPO is the best learned method: 81.2% mean savings, closing 97% of the gap to the
+dynamic-programming optimum, with the lowest variance across seeds. SAC is second
+at 58.9% (5 seeds, 80k environment steps), slightly ahead of DQN at 53.5%.
+Full details in `results/comparison.md`; figures in `results/figures/`.
 
 ## Project layout
 
 ```
 data/                   raw and processed datasets
 docs/report.md          auto-generated experiment report
-models/                 trained checkpoints (DQN, PPO, Q-learning)
+models/                 trained checkpoints (DQN, PPO, SAC)
 results/                comparison tables, figures, training curves
 scripts/
   config.py             paths, split, battery constants, seeds
   battery_env.py        environment physics, features, evaluator
   baselines.py          no-battery, rule-based, heuristic, DP optimum
-  qlearning_v8.py       tabular Q-learning
+  qlearning_v8.py       tabular Q-learning (optional baseline)
   dqn_dispatch.py       DQN agent
   ppo_dispatch.py       PPO agent
+  sac_dispatch.py       SAC agent (discrete-action variant)
   compare_all.py        evaluate every method on the test set
   make_figures.py       generate all figures
   make_report.py        generate docs/report.md

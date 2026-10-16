@@ -1,6 +1,6 @@
 """Fair 3-method comparison + baselines, evaluated ONCE on the held-out test set.
 
-Loads the trained models (Q-learning / DQN / PPO), evaluates each on the test
+Compares the three deep-RL methods (DQN / PPO / SAC), evaluates each on the test
 split exactly once via the shared closed-loop evaluator, computes all baselines
 (no-battery, rule-based, validation-tuned percentile heuristic, DP optimum) and
 writes:
@@ -21,6 +21,8 @@ import config as C
 from battery_env import load_data, no_battery_cost, evaluate_policy
 from baselines import rule_based_hourly, percentile_hourly, tune_percentile, dp_optimal
 
+METHODS = ("dqn", "ppo", "sac")     # the compared deep-RL methods
+
 
 # ---------------------------------------------------------------- loaders
 def dqn_batch_fn(path, device="cpu"):
@@ -36,14 +38,6 @@ def dqn_batch_fn(path, device="cpu"):
     return fn
 
 
-def ql_batch_fn(path):
-    from qlearning_v8 import QAgent, batch_fn
-    d = np.load(path, allow_pickle=True)
-    agent = QAgent()
-    agent.Q = d["Q"]
-    return batch_fn(agent)
-
-
 def ppo_batch_fn(path):
     from stable_baselines3 import PPO
     model = PPO.load(path, device="cpu")
@@ -54,22 +48,40 @@ def ppo_batch_fn(path):
     return fn
 
 
+def sac_batch_fn(path, device="cpu"):
+    from sac_dispatch import Actor
+    import json as _json
+    cfg_path = C.TRAINING_LOG / "sac_seed0.json"
+    hidden = 128
+    if cfg_path.exists():
+        hidden = _json.loads(cfg_path.read_text()).get("config", {}).get("hidden", 128)
+    actor = Actor(C.STATE_DIM, C.N_ACTIONS, hidden).to(device)
+    actor.load_state_dict(torch.load(path, map_location=device, weights_only=True))
+    actor.eval()
+
+    def fn(obs2d, ctx=None):
+        with torch.no_grad():
+            o = torch.as_tensor(obs2d, dtype=torch.float32, device=device)
+            return actor(o).argmax(1).cpu().numpy()
+    return fn
+
+
 def make_fn(method, seed):
-    if method == "qlearning":
-        p = C.MODELS / f"qlearning_seed{seed}.npz"
-    elif method == "dqn":
+    if method == "dqn":
         p = C.MODELS / f"dqn_seed{seed}.pt"
     elif method == "ppo":
         p = C.MODELS / f"ppo_seed{seed}.zip"
+    elif method == "sac":
+        p = C.MODELS / f"sac_seed{seed}.pt"
     else:
         raise ValueError(method)
     if not p.exists():
         return None, p
-    if method == "qlearning":
-        return ql_batch_fn(p), p
     if method == "dqn":
         return dqn_batch_fn(p), p
-    return ppo_batch_fn(p), p
+    if method == "ppo":
+        return ppo_batch_fn(p), p
+    return sac_batch_fn(p), p
 
 
 def load_train_log(method, seed):
@@ -104,7 +116,7 @@ def main():
     per_seed = {}       # method -> list of dict
     test_hourly = {}    # method -> (n_seeds, 2040)
     example = {}
-    for method in ("qlearning", "dqn", "ppo"):
+    for method in METHODS:
         costs, hourlies = [], []
         for seed in C.SEEDS:
             fn, path = make_fn(method, seed)
@@ -142,7 +154,7 @@ def main():
         example[f"{name}_soc"] = soc[sl]
         example[f"{name}_act"] = act[sl]
     # learning methods were stored as (n_test_days, 24): slice the example day
-    for method in ("qlearning", "dqn", "ppo"):
+    for method in METHODS:
         sk, ak = f"{method}_soc", f"{method}_act"
         if sk in example and np.asarray(example[sk]).ndim == 2:
             example[sk] = np.asarray(example[sk])[day_rel]
@@ -172,7 +184,7 @@ def main():
     add("no battery", nb_test, 0.0)
     add("rule-based (fixed)", rule_cost, 100 * (nb_test - rule_cost) / nb_test)
     add(f"percentile heuristic (X={best_x})", pct_cost, 100 * (nb_test - pct_cost) / nb_test)
-    for method, label in (("qlearning", "Q-learning (tabular)"), ("dqn", "DQN"), ("ppo", "PPO")):
+    for method, label in (("dqn", "DQN"), ("ppo", "PPO"), ("sac", "SAC (discrete)")):
         a = agg(method)
         if a is None:
             add(f"{label} [TODO: no runs]", float("nan"), float("nan"))
@@ -221,7 +233,7 @@ def main():
                      f"{tstr} | {sstr} | {r['n']} |")
 
     lines.append("\n## Findings\n")
-    learned = {m: agg(m) for m in ("qlearning", "dqn", "ppo")}
+    learned = {m: agg(m) for m in METHODS}
     learned = {k: v for k, v in learned.items() if v is not None}
     if learned:
         best_m = min(learned, key=lambda m: learned[m]["mean_cost"])
@@ -238,11 +250,11 @@ def main():
                          f"(min {a['min_sav']:.1f}, max {a['max_sav']:.1f}, {a['n']} seeds).")
             pts = [r["best_epoch_step"] for r in per_seed.get(m, [])]
             if pts:
-                kind = "timestep" if m == "ppo" else "epoch"
+                kind = "epoch" if m == "dqn" else "timestep"
                 lines.append(f"  - selected validation checkpoint ({kind}): {pts} "
                              f"(see curves in `results/training/{m}_seed*.json`; "
                              f"cost often rises again later = overfitting).")
-    lines.append("- **Overfitting:** see `results/training/*.json` curves - DQN/PPO "
+    lines.append("- **Overfitting:** see `results/training/*.json` curves - DQN/PPO/SAC "
                  "validation cost is often best well before the final epoch/step "
                  "(checkpoint chosen on validation).")
     lines.append("- **Limitations:** synthetic household load; solar is a climatological "
@@ -258,7 +270,7 @@ def main():
              dp=dp_hourly,
              **{f"hourly_{k}": v for k, v in test_hourly.items()},
              **{f"seed_{k}": np.array([r["savings_pct"] for r in per_seed.get(k, [])])
-                for k in ("qlearning", "dqn", "ppo")})
+                for k in METHODS})
     np.savez(C.RESULTS / "example_day.npz", **example)
 
     print(f"no-battery test Rs {nb_test:,.0f} | rule Rs {rule_cost:,.0f} | "

@@ -72,12 +72,14 @@ def main():
       "uses this exact physics.\n")
 
     A("## 4. Methods\n")
-    A("1. **Tabular Q-learning** (`qlearning_v8.py`): binned (price, relative-price, "
-      "SoC, hour, weekday) table, daily savings-vs-no-battery update.\n")
-    A("2. **DQN** (`dqn_dispatch.py`): MLP 8-128-128-3 Q-network, replay buffer, "
+    A("1. **DQN** (`dqn_dispatch.py`): MLP 8-128-128-3 Q-network, replay buffer, "
       "target network (soft update); continuous 8-dim state.\n")
-    A("3. **PPO** (`ppo_dispatch.py`, Stable-Baselines3): MlpPolicy 128x128, gamma "
+    A("2. **PPO** (`ppo_dispatch.py`, Stable-Baselines3): MlpPolicy 128x128, gamma "
       "0.99, lr 3e-4, n_steps 2048, batch 64, n_epochs 10, clip 0.2, ent_coef 0.01.\n")
+    A("3. **SAC** (`sac_dispatch.py`, discrete-action variant): categorical policy with "
+      "twin Q-critics, target critics (Polyak) and automatic entropy-temperature "
+      "tuning. Discrete-action SAC follows Christodoulakis et al. (2020); the standard "
+      "SAC is defined for continuous actions.\n")
     if sweep:
         A(f"\nPPO hyperparameters were chosen by a validation sweep (best: "
           f"`{sweep['best']}`); full sweep in `results/training/ppo_sweep.json`.\n")
@@ -108,8 +110,7 @@ def main():
     A("## 7. Discussion\n")
     sav = {k: float(v["mean_savings_pct"]) for k, v in by.items()}
     dp = sav.get("DP optimum (foresight)")
-    learns = {k: v for k, v in sav.items() if k in
-              ("Q-learning (tabular)", "DQN", "PPO")}
+    learns = {k: v for k, v in sav.items() if k in ("DQN", "PPO", "SAC (discrete)")}
     if learns:
         best = max(learns, key=learns.get)
         A(f"- **Best learned policy:** {best} at {learns[best]:.1f}% mean test savings.")
@@ -122,7 +123,7 @@ def main():
         A(f"- **vs heuristics:** best heuristic saves {heur:.1f}%, so the best RL "
           f"policy adds {learns[best]-heur:.1f} percentage points.")
     # stability + overfitting
-    for method, label in (("qlearning", "Q-learning"), ("dqn", "DQN"), ("ppo", "PPO")):
+    for method, label in (("dqn", "DQN"), ("ppo", "PPO"), ("sac", "SAC")):
         logs = method_stats(method)
         if not logs:
             continue
