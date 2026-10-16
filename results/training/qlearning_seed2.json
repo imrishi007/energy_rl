@@ -1,0 +1,63 @@
+{
+  "method": "qlearning",
+  "seed": 2,
+  "epochs": 40,
+  "train_days": 238,
+  "env_steps": 228480,
+  "train_time_s": 9.9,
+  "best_epoch": 35,
+  "best_val_cost": 3738.5542247288895,
+  "best_val_savings_pct": 29.141305003130576,
+  "nb_val": 5276.06982445,
+  "curve": [
+    {
+      "epoch": 5,
+      "train_cost": 18926.05631993444,
+      "val_cost": 4209.51576709,
+      "val_savings_pct": 20.21493446537513
+    },
+    {
+      "epoch": 10,
+      "train_cost": 18406.810060047777,
+      "val_cost": 3858.1831366955557,
+      "val_savings_pct": 26.873918180228987
+    },
+    {
+      "epoch": 15,
+      "train_cost": 18102.90269606222,
+      "val_cost": 3779.482078847778,
+      "val_savings_pct": 28.36557883799865
+    },
+    {
+      "epoch": 20,
+      "train_cost": 17993.297202908885,
+      "val_cost": 3813.7460444999997,
+      "val_savings_pct": 27.716156696285555
+    },
+    {
+      "epoch": 25,
+      "train_cost": 17993.737011434445,
+      "val_cost": 3823.053186448889,
+      "val_savings_pct": 27.53975376268982
+    },
+    {
+      "epoch": 30,
+      "train_cost": 18016.41054590222,
+      "val_cost": 3898.9776087600003,
+      "val_savings_pct": 26.100720072133495
+    },
+    {
+      "epoch": 35,
+      "train_cost": 17588.40078721778,
+      "val_cost": 3738.5542247288895,
+      "val_savings_pct": 29.141305003130576
+    },
+    {
+      "epoch": 40,
+      "train_cost": 17732.697908242226,
+      "val_cost": 3881.8545601244446,
+      "val_savings_pct": 26.42526180879144
+    }
+  ],
+  "model_path": "C:\\Users\\Rishi\\Desktop\\energy-rl\\models\\qlearning_seed2.npz"
+}

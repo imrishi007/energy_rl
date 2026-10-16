@@ -1,79 +1,28 @@
-"""Deep Q-Network (DQN) battery dispatch on the India energy dataset.
+"""Deep Q-Network (DQN) battery dispatch - validation-based protocol.
 
-Motivation: tabular Q-learning (scripts/qlearning_v8.py) could not robustly time
-the multi-hour charge/discharge arbitrage (it varied 3-21% test savings run to
-run). DQN uses a neural value function over a continuous state so it can both
-(a) represent smooth relationships (price, solar) and (b) bootstrap value across
-the day to credit the pre-peak charging decision.
+Physics, reward, 8-dim state and the 3 discrete actions are UNCHANGED; they now
+come from the shared `battery_env` module. What changed vs the original:
+  * the 34/6/12 train/val/test split comes from `config`
+  * the training checkpoint is selected by VALIDATION cost (not test) -> no leak
+  * the closed-loop evaluator is shared with every other method
+  * a --seed flag, so 5 seeds can be run
 
-State (continuous), normalized so the net trains smoothly:
-  [ price, price_relative, solar, load, hour_sin, hour_cos, is_weekend, soc ]
-  price_relative = (price - day_mean)/day_std  (day-ahead context; legitimate
-  for IEX Day-Ahead markets, which publish the full 24h curve in advance).
-
-Reward (per step): r = -cost  (grid import - export credit - battery degradation).
-Episode = one day (24h); battery resets to 50% SoC at midnight; gamma = 0.99.
-Actions: {-1 discharge, 0 idle, +1 charge}.
-
-Run: python scripts/dqn_dispatch.py
+Run: python scripts/dqn_dispatch.py --seed 0
 """
+import argparse
+import json
 import os
 import random
 import time
 from collections import deque
 
 import numpy as np
-import pandas as pd
 import torch
 import torch.nn as nn
 import torch.optim as optim
 
-DATA = r"C:\Users\Rishi\Desktop\energy-rl\data\processed\energy_year.csv"
-
-CAP = 10.0
-MAXP = 5.0
-MIN_SOC, MAX_SOC = 0.10, 0.90
-EFF = 0.90
-DEGRADE = float(os.getenv("DEGRADE", "0.40"))
-
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-print("device:", DEVICE, " deg:", DEGRADE)
-
-SEASONS = {12: 0, 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 3, 8: 3, 9: 3, 10: 3, 11: 1}
-ACTIONS = [-1, 0, 1]
-
-
-def phys(a, p, s, l, soc):
-    cap_min = CAP * MIN_SOC
-    cap_max = CAP * MAX_SOC
-    if a > 0:
-        room = cap_max - soc
-        mc = min(MAXP, room / EFF)
-        if mc > 0:
-            stb = min(s, mc)
-            gtb = min(max(0.0, mc - stb), max(0.0, MAXP - stb))
-            ein = stb + gtb
-            soc = min(max(soc + ein * EFF, cap_min), cap_max)
-            solar_left = max(0.0, s - stb)
-            cost = (max(0.0, l - solar_left) + gtb) * p - max(0.0, solar_left - l) * p
-            cost += ein * DEGRADE
-            return cost, soc
-        cost = max(0.0, l - s) * p - max(0.0, s - l) * p
-        return cost, soc
-    if a < 0:
-        need = max(0.0, l - s)
-        use = min(min(MAXP, soc - cap_min), need)
-        soc = min(max(soc - use, cap_min), cap_max)
-        cost = (need - use) * p - max(0.0, s - l) * p + use * DEGRADE
-        return cost, soc
-    cost = max(0.0, l - s) * p - max(0.0, s - l) * p
-    return cost, soc
-
-
-def no_bat_vec(price, solar, load):
-    need = np.maximum(0.0, load - solar)
-    export = np.maximum(0.0, solar - load)
-    return need * price - export * price
+import config as C
+from battery_env import load_data, make_features, evaluate_policy, phys, no_battery_cost
 
 
 class Net(nn.Module):
@@ -90,9 +39,10 @@ class Net(nn.Module):
 
 
 class DQN:
-    def __init__(self, n_in, lr=1e-3, gamma=0.99, tau=0.005):
-        self.net = Net(n_in, len(ACTIONS)).to(DEVICE)
-        self.target = Net(n_in, len(ACTIONS)).to(DEVICE)
+    def __init__(self, n_in, device, lr=1e-3, gamma=0.99, tau=0.005):
+        self.device = device
+        self.net = Net(n_in, C.N_ACTIONS).to(device)
+        self.target = Net(n_in, C.N_ACTIONS).to(device)
         self.target.load_state_dict(self.net.state_dict())
         self.opt = optim.Adam(self.net.parameters(), lr=lr)
         self.gamma = gamma
@@ -104,14 +54,14 @@ class DQN:
 
     def sample(self, bs):
         batch = random.sample(self.buffer, bs)
-        s = torch.tensor([b[0] for b in batch], dtype=torch.float32, device=DEVICE)
-        a = torch.tensor([b[1] for b in batch], device=DEVICE)
-        r = torch.tensor([b[2] for b in batch], dtype=torch.float32, device=DEVICE)
-        s2 = torch.tensor([b[3] for b in batch], dtype=torch.float32, device=DEVICE)
-        done = torch.tensor([b[4] for b in batch], dtype=torch.float32, device=DEVICE)
+        s = torch.tensor([b[0] for b in batch], dtype=torch.float32, device=self.device)
+        a = torch.tensor([b[1] for b in batch], device=self.device)
+        r = torch.tensor([b[2] for b in batch], dtype=torch.float32, device=self.device)
+        s2 = torch.tensor([b[3] for b in batch], dtype=torch.float32, device=self.device)
+        done = torch.tensor([b[4] for b in batch], dtype=torch.float32, device=self.device)
         return s, a, r, s2, done
 
-    def train(self, bs=128):
+    def train_step(self, bs=128):
         if len(self.buffer) < bs:
             return
         s, a, r, s2, done = self.sample(bs)
@@ -126,124 +76,122 @@ class DQN:
         for tp, p in zip(self.target.parameters(), self.net.parameters()):
             tp.data.copy_(self.tau * p.data + (1 - self.tau) * tp.data)
 
-
-def make_features(price, solar, load, hour, weekend, soc, day_pmin, day_pmax, day_pmean, day_pstd):
-    prel = (price - day_pmean) / max(day_pstd, 1e-6)
-    hsin = np.sin(2 * np.pi * hour / 24)
-    hcos = np.cos(2 * np.pi * hour / 24)
-    return np.array([price / 12.0, prel, solar / 6.0, load / 4.0,
-                     hsin, hcos, float(weekend), soc / CAP], dtype=np.float32)
-
-
-def day_features(price, solar, load, hour, weekend, socs, pmin, pmax, pmean, pstd):
-    """Vectorized features for a whole day. socs: 24-array of SOC (kWh)."""
-    prel = (price - pmean) / max(pstd, 1e-6)
-    hsin = np.sin(2 * np.pi * hour / 24)
-    hcos = np.cos(2 * np.pi * hour / 24)
-    return np.stack([
-        price / 12.0, prel, solar / 6.0, load / 4.0,
-        hsin, hcos, weekend.astype(np.float32), socs / CAP,
-    ], axis=1).astype(np.float32)
+    def greedy_decision(self):
+        def fn(obs2d, ctx=None):
+            with torch.no_grad():
+                o = torch.as_tensor(obs2d, dtype=torch.float32, device=self.device)
+                return self.net(o).argmax(1).cpu().numpy()
+        return fn
 
 
-def evaluate(net, price, solar, load, hour, weekend, days):
-    total = 0.0
-    n = len(price)
-    for d in range(days):
-        sl = slice(d * 24, (d + 1) * 24)
-        dp = price[sl]
-        pmin, pmax, pmean, pstd = dp.min(), dp.max(), dp.mean(), dp.std()
-        feats = day_features(price[sl], solar[sl], load[sl], hour[sl], weekend[sl],
-                             np.full(24, CAP * 0.5), pmin, pmax, pmean, pstd)
-        soc = np.full(24, CAP * 0.5)
-        dc = 0.0
-        with torch.no_grad():
-            q = net(torch.tensor(feats, device=DEVICE)).argmax(1).cpu().numpy()
-        for t in range(24):
-            a = ACTIONS[int(q[t])]
-            c, socn = phys(a, price[sl][t], solar[sl][t], load[sl][t], float(soc[t]))
-            dc += c
-            if t < 23:
-                soc[t + 1] = socn
-        total += dc
-    return total
-
-
-def main():
-    df = pd.read_csv(DATA).reset_index(drop=True)
-    split = 40 * 7 * 24
-    price = df['price_rs_kwh'].to_numpy(np.float64)
-    solar = df['solar_kw'].to_numpy(np.float64)
-    load = df['load_kw'].to_numpy(np.float64)
-    hour = df['hour'].to_numpy(np.int64)
-    weekend = (df['dayofweek'].to_numpy(np.int64) >= 5).astype(np.int64)
-    nb = no_bat_vec(price, solar, load)
-
-    tr = slice(0, split)
-    te = slice(split, None)
-    nb_tr = nb[tr].sum()
-    nb_te = nb[te].sum()
-    print("no-battery train:", round(nb_tr, 0), " test:", round(nb_te, 0))
-    days_tr = len(price[tr]) // 24
-    days_te = len(price[te]) // 24
-    print("train days:", days_tr, " test days:", days_te)
-
-    seed = int(os.getenv("SEED", "0"))
+def set_seed(seed):
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
+    torch.set_num_threads(1)
 
-    agent = DQN(n_in=8, lr=float(os.getenv("LR", "1e-3")), gamma=float(os.getenv("GAMMA", "0.99")))
-    eps = 1.0
-    eps_min = 0.05
-    eps_decay = float(os.getenv("EPSDECAY", "0.998"))
 
-    epochs = int(os.getenv("EPOCHS", "60"))   # 60 chosen: beyond this DQN overfits
-                                              # train and test savings fall
+def train(seed, epochs, eval_every, device):
+    set_seed(seed)
+    data = load_data()
+    price, solar, load = data["price"], data["solar"], data["load"]
+    hour, weekend = data["hour"], data["weekend"]
+    d_tr = C.TRAIN_DAYS
+    d_va = C.VAL_DAYS
+
+    agent = DQN(n_in=C.STATE_DIM, device=device)
+    eps, eps_min, eps_decay = 1.0, 0.05, 0.998
+
+    nb_val = no_battery_cost(price[d_va[0] * 24:d_va[1] * 24],
+                             solar[d_va[0] * 24:d_va[1] * 24],
+                             load[d_va[0] * 24:d_va[1] * 24]).sum()
+
+    curve = []          # (epoch, train_cost, val_cost)
+    best_val = np.inf
+    best_state = None
+    best_epoch = -1
     t0 = time.time()
+
     for ep in range(epochs):
-        for d in range(days_tr):
+        for d in range(d_tr[0], d_tr[1]):
             sl = slice(d * 24, (d + 1) * 24)
             dp = price[sl]
-            pmin, pmax, pmean, pstd = dp.min(), dp.max(), dp.mean(), dp.std()
-            soc = CAP * 0.5
+            pmean, pstd = dp.mean(), dp.std()
+            soc = C.CAP * 0.5
             for t in range(24):
                 st = make_features(price[sl][t], solar[sl][t], load[sl][t],
-                                   hour[sl][t], weekend[sl][t], soc,
-                                   pmin, pmax, pmean, pstd)
+                                   hour[sl][t], weekend[sl][t], soc, pmean, pstd)
                 if random.random() < eps:
-                    a = random.choice(ACTIONS)
+                    a = random.choice(C.ACTIONS)
                 else:
                     with torch.no_grad():
-                        stt = torch.tensor([st], device=DEVICE)
-                        a = int(ACTIONS[torch.argmax(agent.net(stt)).item()])
+                        o = torch.as_tensor(st, dtype=torch.float32, device=device).unsqueeze(0)
+                        a = int(C.ACTIONS[int(torch.argmax(agent.net(o)).item())])
                 c, soc2 = phys(a, price[sl][t], solar[sl][t], load[sl][t], soc)
                 tn = min(t + 1, 23)
                 st2 = make_features(price[sl][tn], solar[sl][tn], load[sl][tn],
-                                    hour[sl][tn], weekend[sl][tn], soc2,
-                                    pmin, pmax, pmean, pstd)
-                done = (t == 23)
-                agent.add(st, ACTIONS.index(a), -c, st2, done)
+                                    hour[sl][tn], weekend[sl][tn], soc2, pmean, pstd)
+                agent.add(st, C.ACTIONS.index(a), -c, st2, t == 23)
                 soc = soc2
                 eps = max(eps_min, eps * eps_decay)
-            # one batched gradient step per day
-            agent.train()
-        if (ep + 1) % 20 == 0 or ep == epochs - 1:
-            gtr = evaluate(agent.net, price[tr], solar[tr], load[tr],
-                           hour[tr], weekend[tr], days_tr)
-            print(f"epoch {ep+1}: train(greedy) Rs {gtr:,.0f}  eps={eps:.3f}  "
+            agent.train_step()
+        if (ep + 1) % eval_every == 0 or ep == epochs - 1:
+            dec = agent.greedy_decision()
+            tr_cost, _ = evaluate_policy(dec, price, solar, load, hour, weekend, d_tr)
+            va_cost, _ = evaluate_policy(dec, price, solar, load, hour, weekend, d_va)
+            curve.append({"epoch": ep + 1, "train_cost": float(tr_cost),
+                          "val_cost": float(va_cost),
+                          "val_savings_pct": float(100 * (nb_val - va_cost) / nb_val)})
+            if va_cost < best_val:
+                best_val = va_cost
+                best_epoch = ep + 1
+                best_state = {k: v.detach().cpu().clone() for k, v in agent.net.state_dict().items()}
+            print(f"  seed {seed} epoch {ep+1}/{epochs}: train {tr_cost:,.0f} "
+                  f"val {va_cost:,.0f} (best {best_val:,.0f} @ {best_epoch}) "
                   f"[{time.time()-t0:.0f}s]", flush=True)
 
-    gte = evaluate(agent.net, price[te], solar[te], load[te],
-                   hour[te], weekend[te], days_te)
-    print("=" * 60)
-    print("NO-BATTERY  train:", round(nb_tr, 0), " test:", round(nb_te, 0))
-    print(f"DQN         test Rs {gte:,.0f}")
-    print(f"  test savings vs no-battery: Rs {nb_te - gte:,.0f} "
-          f"({100*(nb_te - gte)/nb_te:.1f}%)")
-    torch.save(agent.net.state_dict(), r"C:\Users\Rishi\Desktop\energy-rl\dqn_policy.pt")
+    elapsed = time.time() - t0
+    # save best-by-validation weights
+    model_path = C.MODELS / f"dqn_seed{seed}.pt"
+    torch.save(best_state, model_path)
+    if seed == C.SEEDS[0]:
+        # keep the canonical repo-root artifact in sync with the best seed
+        import shutil
+        shutil.copy(model_path, C.ROOT / "dqn_policy.pt")
+
+    env_steps = epochs * (d_tr[1] - d_tr[0]) * 24
+    log = {
+        "method": "dqn", "seed": seed, "epochs": epochs,
+        "train_days": d_tr[1] - d_tr[0],
+        "env_steps": int(env_steps),
+        "train_time_s": round(elapsed, 1),
+        "best_epoch": best_epoch,
+        "best_val_cost": float(best_val),
+        "best_val_savings_pct": float(100 * (nb_val - best_val) / nb_val),
+        "nb_val": float(nb_val),
+        "curve": curve,
+        "model_path": str(model_path),
+    }
+    (C.TRAINING_LOG / f"dqn_seed{seed}.json").write_text(json.dumps(log, indent=2))
+    print(f"seed {seed}: best val Rs {best_val:,.0f} @ epoch {best_epoch} "
+          f"({100*(nb_val-best_val)/nb_val:.1f}%) | saved {model_path} | {elapsed:.0f}s")
+    return log
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--epochs", type=int, default=60)
+    ap.add_argument("--eval-every", type=int, default=5)
+    ap.add_argument("--device", type=str, default="auto")
+    args = ap.parse_args()
+    if args.device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    else:
+        device = args.device
+    print("device:", device)
+    train(args.seed, args.epochs, args.eval_every, device)
 
 
 if __name__ == "__main__":
     main()
-

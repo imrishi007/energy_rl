@@ -1,0 +1,9 @@
+  seed 0 epoch 5/40: train 19,117 val 4,227 (best 4,227 @ 5) [1s]
+  seed 0 epoch 10/40: train 19,074 val 3,954 (best 3,954 @ 10) [2s]
+  seed 0 epoch 15/40: train 17,853 val 3,958 (best 3,954 @ 10) [3s]
+  seed 0 epoch 20/40: train 17,796 val 3,809 (best 3,809 @ 20) [4s]
+  seed 0 epoch 25/40: train 17,923 val 3,778 (best 3,778 @ 25) [5s]
+  seed 0 epoch 30/40: train 17,621 val 3,789 (best 3,778 @ 25) [6s]
+  seed 0 epoch 35/40: train 17,631 val 3,827 (best 3,778 @ 25) [7s]
+  seed 0 epoch 40/40: train 17,663 val 3,751 (best 3,751 @ 40) [8s]
+seed 0: best val Rs 3,751 @ epoch 40 (28.9%) | saved C:\Users\Rishi\Desktop\energy-rl\models\qlearning_seed0.npz | 8s

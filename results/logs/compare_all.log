@@ -1,0 +1,9 @@
+no-battery test Rs 3,270 | rule Rs 2,804 | pct(X=25) Rs 2,764 | DP Rs 543
+  no battery                       Rs    3,270    0.0% ±0.0  n=1
+  rule-based (fixed)               Rs    2,804   14.2% ±0.0  n=1
+  percentile heuristic (X=25)      Rs    2,764   15.5% ±0.0  n=1
+  Q-learning (tabular)             Rs    2,114   35.3% ±3.4  n=5
+  DQN                              Rs    1,521   53.5% ±10.2  n=5
+  PPO                              Rs      614   81.2% ±1.4  n=5
+  DP optimum (foresight)           Rs      543   83.4% ±0.0  n=1
+wrote results/comparison.csv, results/comparison.md, results/test_hourly.npz

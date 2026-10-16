@@ -1,0 +1,9 @@
+{
+  "idx": 0,
+  "combo": {
+    "learning_rate": 0.0003,
+    "ent_coef": 0.01
+  },
+  "val_cost": 3364.381868318889,
+  "val_savings_pct": 36.23318151083024
+}

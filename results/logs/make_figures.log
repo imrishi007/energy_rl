@@ -1,0 +1,26 @@
+Traceback (most recent call last):
+  File "C:\Users\Rishi\Desktop\energy-rl\scripts\make_figures.py", line 175, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\Rishi\Desktop\energy-rl\scripts\make_figures.py", line 167, in main
+    fig_example_day()
+    ~~~~~~~~~~~~~~~^^
+  File "C:\Users\Rishi\Desktop\energy-rl\scripts\make_figures.py", line 130, in fig_example_day
+    ax[1].plot(h, e[sk], label=lab, color=col, lw=1.6)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python313\Lib\site-packages\matplotlib\axes\_axes.py", line 1777, in plot
+    lines = [*self._get_lines(self, *args, data=data, **kwargs)]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python313\Lib\site-packages\matplotlib\axes\_base.py", line 297, in __call__
+    yield from self._plot_args(
+               ~~~~~~~~~~~~~~~^
+        axes, this, kwargs, ambiguous_fmt_datakey=ambiguous_fmt_datakey,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        return_kwargs=return_kwargs
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Program Files\Python313\Lib\site-packages\matplotlib\axes\_base.py", line 494, in _plot_args
+    raise ValueError(f"x and y must have same first dimension, but "
+                     f"have shapes {x.shape} and {y.shape}")
+ValueError: x and y must have same first dimension, but have shapes (24,) and (85, 24)

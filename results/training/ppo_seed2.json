@@ -1,0 +1,106 @@
+{
+  "method": "ppo",
+  "seed": 2,
+  "config": {
+    "policy": "MlpPolicy",
+    "policy_kwargs": {
+      "net_arch": [
+        128,
+        128
+      ]
+    },
+    "gamma": 0.99,
+    "learning_rate": 0.001,
+    "n_steps": 2048,
+    "batch_size": 64,
+    "n_epochs": 10,
+    "clip_range": 0.2,
+    "ent_coef": 0.01,
+    "gae_lambda": 0.95,
+    "verbose": 0
+  },
+  "env_steps": 150000,
+  "train_time_s": 386.6,
+  "best_val_cost": 3101.311566231111,
+  "best_step": 130000,
+  "best_val_savings_pct": 41.21928500909472,
+  "nb_val": 5276.06982445,
+  "curve": [
+    {
+      "timesteps": 10000,
+      "val_cost": 4283.61346884,
+      "val_savings_pct": 18.81052352663771
+    },
+    {
+      "timesteps": 20000,
+      "val_cost": 4249.84459578,
+      "val_savings_pct": 19.450561929911107
+    },
+    {
+      "timesteps": 30000,
+      "val_cost": 4077.0236156222218,
+      "val_savings_pct": 22.726124723961018
+    },
+    {
+      "timesteps": 40000,
+      "val_cost": 3866.4464350011112,
+      "val_savings_pct": 26.71729973922083
+    },
+    {
+      "timesteps": 50000,
+      "val_cost": 3167.513222838889,
+      "val_savings_pct": 39.96453177779761
+    },
+    {
+      "timesteps": 60000,
+      "val_cost": 3265.6813948855556,
+      "val_savings_pct": 38.10390113201384
+    },
+    {
+      "timesteps": 70000,
+      "val_cost": 3544.1476754544447,
+      "val_savings_pct": 32.82598992472769
+    },
+    {
+      "timesteps": 80000,
+      "val_cost": 3809.58370187,
+      "val_savings_pct": 27.795047665671728
+    },
+    {
+      "timesteps": 90000,
+      "val_cost": 3671.1560448,
+      "val_savings_pct": 30.418736541594253
+    },
+    {
+      "timesteps": 100000,
+      "val_cost": 3715.5505607566665,
+      "val_savings_pct": 29.577304994366877
+    },
+    {
+      "timesteps": 110000,
+      "val_cost": 3335.572052235555,
+      "val_savings_pct": 36.77922841774996
+    },
+    {
+      "timesteps": 120000,
+      "val_cost": 3502.307362982222,
+      "val_savings_pct": 33.619010371089665
+    },
+    {
+      "timesteps": 130000,
+      "val_cost": 3101.311566231111,
+      "val_savings_pct": 41.21928500909472
+    },
+    {
+      "timesteps": 140000,
+      "val_cost": 3118.8536979600003,
+      "val_savings_pct": 40.88680018018672
+    },
+    {
+      "timesteps": 150000,
+      "val_cost": 3175.7471649266668,
+      "val_savings_pct": 39.80846973992198
+    }
+  ],
+  "model_path": "C:\\Users\\Rishi\\Desktop\\energy-rl\\models\\ppo_seed2.zip"
+}

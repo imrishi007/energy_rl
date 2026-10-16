@@ -1,131 +1,32 @@
-"""Battery dispatch via discrete-state Q-Learning, evaluated on the India
-energy dataset (IEX prices, PVGIS Delhi solar, Deli household load).
+"""Tabular Q-learning battery dispatch - re-run under the shared protocol.
 
-Reward = - (grid import cost)  +  (solar export value)  -  (battery degradation)
-For a realistic home, we assume net metering: export solar at the same price we
-import. The agent maximizes reward (minimizes net electricity cost) while the
-degradation penalty discourages pointless battery cycling.
+The Q-table, state discretization and the daily savings-based update are
+UNCHANGED from the original scripts/qlearning_v8.py (they are the method). What
+changed:
+  * the 34/6/12 split comes from `config`
+  * the Q-table checkpoint is selected by VALIDATION cost (no test leakage)
+  * physics is the shared `battery_env.phys`; evaluation uses the shared
+    closed-loop `battery_env.evaluate_policy`
+  * a --seed flag
 
-Baselines compared on held-out test weeks:
-  1. No battery (pure solar self-consumption + grid for the rest)
-  2. Rule-based heuristic (charge when cheap & solar excess, discharge at peak)
-  3. Q-Learning agent (trained)
-
-Output: console report of mean weekly cost + savings vs baselines.
+Run: python scripts/qlearning_v8.py --seed 0
 """
+import argparse
+import copy
+import json
 import random
-from dataclasses import dataclass
+import time
 
 import numpy as np
-import pandas as pd
 
-DATA = r"C:\Users\Rishi\Desktop\energy-rl\data\processed\energy_year.csv"
-
-# ---------------- Battery / system parameters ----------------
-@dataclass
-class Battery:
-    capacity_kwh: float = 10.0      # Tesla-Powerwall-style home battery
-    max_power_kw: float = 5.0       # max charge/discharge power
-    min_soc: float = 0.10           # fraction
-    max_soc: float = 0.90
-    roundtrip_eff: float = 0.90     # round-trip efficiency
-    degrade_cost_per_kwh: float = 0.40   # Rs/kWh nominal throughput degradation penalty
-    step_hr: float = 1.0
-    soc_kwh: float = 5.0            # initial charge (50%)
-
-    def _clamp_capacity_kwh(self, soc_kwh):
-        lo = self.capacity_kwh * self.min_soc
-        hi = self.capacity_kwh * self.max_soc
-        return float(np.clip(soc_kwh, lo, hi))
-
-    def step(self, action, dt_hours=1.0):
-        """action in {-1, 0, +1}: discharge / idle / charge (at max power).
-
-        Returns (soc_next_kwh, grid_import_kw, grid_export_kw, throughput_kwh)
-        Delivered power that goes toward meeting load/solar handling.
-        Positive action = charging battery (draws from grid or solar).
-        """
-        cap = self.capacity_kwh
-        if action < 0:  # discharge
-            energy_delivered = min(self.max_power_kw * dt_hours, self._clamp_capacity_kwh(self.soc_kwh) - cap * self.min_soc)
-            throughput = energy_delivered
-            self.soc_kwh = self._clamp_capacity_kwh(self.soc_kwh - energy_delivered)
-            return self.soc_kwh, 0.0, 0.0, throughput  # handled by caller via energy
-        elif action > 0:  # charge
-            energy_used = min(self.max_power_kw * dt_hours, cap * self.max_soc - self._clamp_capacity_kwh(self.soc_kwh))
-            throughput = energy_used
-            self.soc_kwh = self._clamp_capacity_kwh(self.soc_kwh + energy_used * self.roundtrip_eff)
-            return self.soc_kwh, energy_used, 0.0, throughput
-        else:
-            return self._clamp_capacity_kwh(self.soc_kwh), 0.0, 0.0, 0.0
+import config as C
+from battery_env import load_data, evaluate_policy, no_battery_cost, phys
 
 
-def simulate_hour(price, solar, load, bat: Battery, action):
-    """Return net cost (Rs) for the hour given the battery action.
-
-    Home battery model (self-consumption + arbitrage, no export-profit):
-      - The household always consumes `load` kW. Solar `solar` kW is produced.
-      - Battery charge (action>0) uses solar first (free), then buys from grid
-        at `price`. Capacity and power limits clamp it.
-      - Battery discharge (action<0) only offsets grid import for household
-        consumption - it never exports to the grid for profit, so no
-        exploitable storage-arbitrage loop exists.
-      - Excess solar (not self-consumed, not charging battery) is exported to
-        the grid at `price` (net metering credit).
-      - Degradation cost is charged on battery throughput.
-    Energy is conserved exactly: solar_in + grid_in = load + export + dSOC.
-    """
-    cap = bat.capacity_kwh
-    soc_now = bat._clamp_capacity_kwh(bat.soc_kwh)
-    min_kwh = cap * bat.min_soc
-    max_kwh = cap * bat.max_soc
-    cost = 0.0
-    throughput = 0.0
-
-    if action > 0:  # charge
-        room = max_kwh - soc_now
-        # max charge energy (grid+battery side) capped by power & capacity/eff
-        max_charge = min(bat.max_power_kw, room / max(bat.roundtrip_eff, 1e-6))
-        if max_charge > 0:
-            # solar-first charging
-            solar_to_bat = min(solar, max_charge)
-            grid_to_bat = min(max(0.0, max_charge - solar_to_bat),
-                              max(0.0, bat.max_power_kw - solar_to_bat))
-            energy_in = solar_to_bat + grid_to_bat
-            bat.soc_kwh = bat._clamp_capacity_kwh(soc_now + energy_in * bat.roundtrip_eff)
-            throughput = energy_in
-            # remaining solar & load after charging
-            solar_left = max(0.0, solar - solar_to_bat)
-            grid_import = max(0.0, load - solar_left) + grid_to_bat
-            solar_export = max(0.0, solar_left - load)
-            cost = grid_import * price - solar_export * price
-        else:
-            grid_import = max(0.0, load - solar)
-            solar_export = max(0.0, solar - load)
-            cost = grid_import * price - solar_export * price
-    elif action < 0:  # discharge (only offsets household grid consumption)
-        need = max(0.0, load - solar)          # how much grid would be needed
-        max_out = min(bat.max_power_kw, soc_now - min_kwh)
-        use = min(max_out, need)               # never more than needed (no export)
-        bat.soc_kwh = bat._clamp_capacity_kwh(soc_now - use)
-        throughput = use
-        grid_import = need - use
-        # if solar exceeds load, excess exported (solar wasn't used for battery)
-        solar_export = max(0.0, solar - load)
-        cost = grid_import * price - solar_export * price
-    else:  # idle
-        grid_import = max(0.0, load - solar)
-        solar_export = max(0.0, solar - load)
-        cost = grid_import * price - solar_export * price
-
-    cost += throughput * bat.degrade_cost_per_kwh
-    return cost, bat.soc_kwh, throughput
-
-
-# ---------------- State discretization ----------------
+# ------------------------------------------------------------------ Q-agent
 class QAgent:
     def __init__(self, price_bins=8, soc_bins=8, hour_bins=24, weekday_bins=2,
-                 alpha=0.15, gamma=0.95, epsilon=0.5, epsilon_min=0.05, decay=0.99995):
+                 alpha=0.08, gamma=0.98, epsilon=0.6, epsilon_min=0.02, decay=0.999985):
         self.price_bins = price_bins
         self.soc_bins = soc_bins
         self.hour_bins = hour_bins
@@ -136,9 +37,9 @@ class QAgent:
         self.epsilon_min = epsilon_min
         self.decay = decay
         self.actions = [-1, 0, 1]
-        # Q table keyed by (price_bin, rel_bin, soc_bin, hour, weekday) -> array(3)
-        self.Q = np.zeros((price_bins, 3, soc_bins, hour_bins, weekday_bins, len(self.actions)), dtype=np.float64)
-
+        # (price_bin, rel_bin, soc_bin, hour, weekday) -> array(3)
+        self.Q = np.zeros((price_bins, 3, soc_bins, hour_bins, weekday_bins,
+                           len(self.actions)), dtype=np.float64)
         self.price_edges = np.linspace(0.0, 12.0, price_bins + 1)
 
     def pbin(self, p):
@@ -159,7 +60,8 @@ class QAgent:
         return 1
 
     def state(self, price, soc_kwh, hour, weekday, capacity, rel=1):
-        return (self.pbin(price), rel, self.sbin(soc_kwh / capacity), int(hour) % 24, 1 if weekday >= 5 else 0)
+        return (self.pbin(price), rel, self.sbin(soc_kwh / capacity),
+                int(hour) % 24, 1 if weekday >= 5 else 0)
 
     def choose(self, s, test=False):
         pb, rb, sb, h, w = s
@@ -172,144 +74,128 @@ class QAgent:
         pb2, rb2, sb2, h2, w2 = s2
         ai = self.actions.index(a)
         max_q = np.max(self.Q[pb2, rb2, sb2, h2, w2])
-        self.Q[pb, rb, sb, h, w, ai] += self.alpha * (r + self.gamma * max_q - self.Q[pb, rb, sb, h, w, ai])
+        self.Q[pb, rb, sb, h, w, ai] += self.alpha * (
+            r + self.gamma * max_q - self.Q[pb, rb, sb, h, w, ai])
 
     def decay_epsilon(self):
         self.epsilon = max(self.epsilon_min, self.epsilon * self.decay)
 
 
-# ---------------- Baselines ----------------
-def run_no_battery(df):
-    cost = 0.0
-    for _, row in df.iterrows():
-        p, s, l = row['price_rs_kwh'], row['solar_kw'], row['load_kw']
-        grid_import = max(0.0, l - s)
-        solar_export = max(0.0, s - l)
-        cost += grid_import * p - solar_export * p
-    return cost
+def batch_fn(agent):
+    """Shared-evaluator adapter: discretize raw context, greedy argmax."""
+    def fn(obs2d, ctx):
+        n = len(ctx["price"])
+        out = np.empty(n, dtype=int)
+        for i in range(n):
+            rel = agent.rbin(ctx["price"][i], ctx["pmin"][i], ctx["pmax"][i], ctx["pmean"][i])
+            weekday = 5 if ctx["weekend"][i] else 0     # only the >=5 bin matters
+            s = agent.state(ctx["price"][i], ctx["soc"][i], ctx["hour"][i],
+                            weekday, C.CAP, rel=rel)
+            out[i] = int(np.argmax(agent.Q[s[0], s[1], s[2], s[3], s[4]]))
+        return out
+    return fn
 
 
-def no_battery_hour_cost(df):
-    """Per-row net cost assuming no battery (for baseline-relative reward)."""
-    out = np.zeros(len(df))
-    for i, (_, row) in enumerate(df.iterrows()):
-        p, s, l = row['price_rs_kwh'], row['solar_kw'], row['load_kw']
-        out[i] = max(0.0, l - s) * p - max(0.0, s - l) * p
-    return out
-
-
-def run_rule_based(df, bat: Battery):
-    cost = 0.0
-    for _, row in df.iterrows():
-        p, s, l = row['price_rs_kwh'], row['solar_kw'], row['load_kw']
-        hour = int(row['hour'])
-        soc_frac = bat.soc_kwh / bat.capacity_kwh
-        # charge when price low (<3.5) OR solar excess, discharge when price high (>6.5)
-        if p < 3.5 and soc_frac < 0.9:
-            action = 1
-        elif p > 6.5 and soc_frac > 0.15:
-            action = -1
-        else:
-            action = 0
-        c, bat.soc_kwh, _ = simulate_hour(p, s, l, bat, action)
-        cost += c
-    return cost
-
-
-def run_agent(df, bat: Battery, agent: QAgent, test=False, reward_base=None):
-    """Hour-by-hour dispatch for the given data. Training uses daily episodes:
-    the battery resets at each midnight and Q-values are updated after each day
-    with the day's savings vs no-battery, giving the agent clear credit for
-    multi-hour patterns (e.g. store cheap noon solar, discharge at peak evening).
-    reward_base = per-row no-battery cost (length = len(df)).
-    """
-    cost = 0.0
-    nb = reward_base
-    for start in range(0, len(df), 24):
-        end = min(start + 24, len(df))
-        day = df.iloc[start:end].reset_index(drop=True)
-        pmin = float(day['price_rs_kwh'].min())
-        pmax = float(day['price_rs_kwh'].max())
-        pmean = float(day['price_rs_kwh'].mean())
-        day_cost = 0.0
+# ------------------------------------------------------------- training loop
+def run_episodes(data, agent, day_range, test, reward_base=None):
+    """Daily episodes; battery resets to 50% at each midnight. Training applies
+    the original per-day savings reward to every visited (state, action)."""
+    price, solar, load = data["price"], data["solar"], data["load"]
+    hour, weekend = data["hour"], data["weekend"]
+    d0, d1 = day_range
+    total = 0.0
+    for d in range(d0, d1):
+        sl = slice(d * 24, (d + 1) * 24)
+        P, S, L, H, W = price[sl], solar[sl], load[sl], hour[sl], weekend[sl]
+        pmin, pmax, pmean = float(P.min()), float(P.max()), float(P.mean())
+        soc = C.CAP * 0.5
         traj = []
-        for i, (_, row) in enumerate(day.iterrows()):
-            p, s, l = row['price_rs_kwh'], row['solar_kw'], row['load_kw']
-            hour = int(row['hour'])
-            weekday = int(row['dayofweek'])
-            rel = agent.rbin(p, pmin, pmax, pmean)
-            st = agent.state(p, bat.soc_kwh, hour, weekday, bat.capacity_kwh, rel=rel)
+        day_cost = 0.0
+        for t in range(24):
+            rel = agent.rbin(P[t], pmin, pmax, pmean)
+            st = agent.state(P[t], soc, H[t], W[t], C.CAP, rel=rel)
             a = agent.choose(st, test=test)
-            c, bat.soc_kwh, _ = simulate_hour(p, s, l, bat, a)
-            traj.append((st, a))
+            c, soc = phys(a, P[t], S[t], L[t], soc)
+            traj.append((st, int(a)))
             day_cost += c
-        if not test:
-            base = nb[start:end].sum() if nb is not None else None
-            reward = (-(day_cost - base)) if base is not None else (-day_cost)
+        if not test and reward_base is not None:
+            base = reward_base[sl].sum()
+            reward = -(day_cost - base)      # savings vs no-battery (original)
             for (st, a) in traj:
-                pb, rb, sb, h, w = st
-                ai = agent.actions.index(a)
-                agent.Q[pb, rb, sb, h, w, ai] += agent.alpha * (reward - agent.Q[pb, rb, sb, h, w, ai])
+                agent.Q[st[0], st[1], st[2], st[3], st[4], agent.actions.index(a)] += agent.alpha * (
+                    reward - agent.Q[st[0], st[1], st[2], st[3], st[4], agent.actions.index(a)])
                 agent.decay_epsilon()
-        # reset battery for next day (episode boundary)
-        bat.soc_kwh = bat.capacity_kwh * 0.5
-        cost += day_cost
-    return cost
+        total += day_cost
+    return total
+
+
+def train(seed, epochs=40, eval_every=5):
+    random.seed(seed)
+    np.random.seed(seed)
+    data = load_data()
+    tr, va = C.TRAIN_DAYS, C.VAL_DAYS
+    reward_base = no_battery_cost(data["price"][tr[0] * 24:tr[1] * 24],
+                                  data["solar"][tr[0] * 24:tr[1] * 24],
+                                  data["load"][tr[0] * 24:tr[1] * 24])
+    # full-length baseline for indexing: prepend zeros is wrong -> use slice sums
+    rb_full = np.concatenate([np.zeros(tr[0] * 24), reward_base])
+
+    nb_val = no_battery_cost(data["price"][va[0] * 24:va[1] * 24],
+                             data["solar"][va[0] * 24:va[1] * 24],
+                             data["load"][va[0] * 24:va[1] * 24]).sum()
+
+    agent = QAgent()
+    curve = []
+    best_val = np.inf
+    best_epoch = -1
+    best_Q = None
+    t0 = time.time()
+    for ep in range(epochs):
+        run_episodes(data, agent, tr, test=False, reward_base=rb_full)
+        if (ep + 1) % eval_every == 0 or ep == epochs - 1:
+            dec = batch_fn(agent)
+            tr_cost, _ = evaluate_policy(dec, data["price"], data["solar"], data["load"],
+                                         data["hour"], data["weekend"], tr)
+            va_cost, _ = evaluate_policy(dec, data["price"], data["solar"], data["load"],
+                                         data["hour"], data["weekend"], va)
+            curve.append({"epoch": ep + 1, "train_cost": float(tr_cost),
+                          "val_cost": float(va_cost),
+                          "val_savings_pct": float(100 * (nb_val - va_cost) / nb_val)})
+            if va_cost < best_val:
+                best_val = va_cost
+                best_epoch = ep + 1
+                best_Q = agent.Q.copy()
+            print(f"  seed {seed} epoch {ep+1}/{epochs}: train {tr_cost:,.0f} "
+                  f"val {va_cost:,.0f} (best {best_val:,.0f} @ {best_epoch}) "
+                  f"[{time.time()-t0:.0f}s]", flush=True)
+
+    elapsed = time.time() - t0
+    model_path = C.MODELS / f"qlearning_seed{seed}.npz"
+    np.savez(model_path, Q=best_Q, actions=np.array(agent.actions),
+             alpha=agent.alpha, gamma=agent.gamma,
+             price_bins=agent.price_bins, soc_bins=agent.soc_bins)
+    log = {
+        "method": "qlearning", "seed": seed, "epochs": epochs,
+        "train_days": tr[1] - tr[0],
+        "env_steps": int(epochs * (tr[1] - tr[0]) * 24),
+        "train_time_s": round(elapsed, 1),
+        "best_epoch": best_epoch, "best_val_cost": float(best_val),
+        "best_val_savings_pct": float(100 * (nb_val - best_val) / nb_val),
+        "nb_val": float(nb_val), "curve": curve, "model_path": str(model_path),
+    }
+    (C.TRAINING_LOG / f"qlearning_seed{seed}.json").write_text(json.dumps(log, indent=2))
+    print(f"seed {seed}: best val Rs {best_val:,.0f} @ epoch {best_epoch} "
+          f"({100*(nb_val-best_val)/nb_val:.1f}%) | saved {model_path} | {elapsed:.0f}s")
+    return log
 
 
 def main():
-    df = pd.read_csv(DATA)
-    df['timestamp'] = pd.to_datetime(df['timestamp'])
-
-    # Train/test split: first 40 weeks train, last 12 weeks held out
-    split_idx = 40 * 7 * 24
-    train = df.iloc[:split_idx].reset_index(drop=True)
-    test = df.iloc[split_idx:].reset_index(drop=True)
-    print(f"train rows: {len(train)}, test rows: {len(test)}")
-    test_weeks = len(test) // (7 * 24)
-    print(f"test weeks: {test_weeks}")
-
-    print("=" * 60)
-    print("BASELINES")
-    print("=" * 60)
-    cost_nb_test = run_no_battery(test)
-    print(f"No battery (test):      Rs {cost_nb_test:,.0f}  per {test_weeks} weeks")
-    b_rule = Battery()
-    cost_rule_test = run_rule_based(test, b_rule)
-    print(f"Rule-based (test):      Rs {cost_rule_test:,.0f}")
-    print(f"  savings vs no-battery: Rs {cost_nb_test - cost_rule_test:,.0f}")
-
-    # Train Q-learning
-    print("=" * 60)
-    print("Q-LEARNING TRAINING")
-    print("=" * 60)
-    epochs = 40
-    agent = QAgent(alpha=0.08, gamma=0.98, epsilon=0.6, epsilon_min=0.02, decay=0.999985)
-    reward_base = no_battery_hour_cost(train)
-    for ep in range(epochs):
-        b = Battery()
-        cost = run_agent(train, b, agent, test=False, reward_base=reward_base)
-        if (ep + 1) % 5 == 0 or ep == epochs - 1:
-            b2 = Battery()
-            gcost = run_agent(train, b2, agent, test=True)
-            print(f"epoch {ep + 1}: train(explore) Rs {cost:,.0f}  "
-                  f"train(greedy) Rs {gcost:,.0f}  eps={agent.epsilon:.4f}")
-
-    # Evaluate on test with exploration OFF
-    print("=" * 60)
-    b_agent = Battery()
-    cost_agent_test = run_agent(test, b_agent, agent, test=True)
-    print(f"Q-Learning (test):      Rs {cost_agent_test:,.0f}")
-
-    print("=" * 60)
-    print("SUMMARY (held-out test period)")
-    print("=" * 60)
-    print(f"  No-battery            Rs {cost_nb_test:,.0f}  per {test_weeks} weeks")
-    print(f"  Rule-based            Rs {cost_rule_test:,.0f}  (saves Rs {cost_nb_test - cost_rule_test:,.0f})")
-    print(f"  Q-Learning            Rs {cost_agent_test:,.0f}  (saves Rs {cost_nb_test - cost_agent_test:,.0f})")
-    print(f"  Q-Learning vs rule    Rs {cost_rule_test - cost_agent_test:,.0f}  "
-          f"({100 * (cost_rule_test - cost_agent_test) / cost_rule_test:.1f}%)")
-    print(f"  % cost reduction vs no-battery: {100 * (cost_nb_test - cost_agent_test) / cost_nb_test:.1f}%")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--eval-every", type=int, default=5)
+    args = ap.parse_args()
+    train(args.seed, args.epochs, args.eval_every)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,11 @@
 # Battery Dispatch RL — Results
 
+> **Note (superseded).** This document predates the corrected evaluation protocol
+> (34/6/12 split, validation-only checkpoint selection, 5 seeds, shared evaluator).
+> The current, fair 3-method comparison (Q-learning / DQN / PPO + baselines) lives in
+> `results/comparison.md`. The numbers below are kept for history; several of them
+> benefited from test-set checkpoint selection and a different evaluator.
+
 Primary agent: **DQN** (`scripts/dqn_dispatch.py`) — a neural-network Q-function
 over a continuous state. It is the approach that finally and *robustly* beat both
 the no-battery baseline and the hand-coded heuristic.

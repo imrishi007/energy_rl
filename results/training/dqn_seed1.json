@@ -1,0 +1,87 @@
+{
+  "method": "dqn",
+  "seed": 1,
+  "epochs": 60,
+  "train_days": 238,
+  "env_steps": 342720,
+  "train_time_s": 560.8,
+  "best_epoch": 10,
+  "best_val_cost": 3497.6075001433333,
+  "best_val_savings_pct": 33.708089230833124,
+  "nb_val": 5276.06982445,
+  "curve": [
+    {
+      "epoch": 5,
+      "train_cost": 19001.368579201113,
+      "val_cost": 4090.3533131599997,
+      "val_savings_pct": 22.473480274943185
+    },
+    {
+      "epoch": 10,
+      "train_cost": 16888.627888464445,
+      "val_cost": 3497.6075001433333,
+      "val_savings_pct": 33.708089230833124
+    },
+    {
+      "epoch": 15,
+      "train_cost": 17464.24817401111,
+      "val_cost": 3635.6376281833336,
+      "val_savings_pct": 31.091934922178023
+    },
+    {
+      "epoch": 20,
+      "train_cost": 17442.322142894445,
+      "val_cost": 3726.486865643333,
+      "val_savings_pct": 29.370023717762336
+    },
+    {
+      "epoch": 25,
+      "train_cost": 17981.307486595557,
+      "val_cost": 3988.922791222222,
+      "val_savings_pct": 24.395943875931472
+    },
+    {
+      "epoch": 30,
+      "train_cost": 17945.07410529222,
+      "val_cost": 3749.2960315344444,
+      "val_savings_pct": 28.9377101462965
+    },
+    {
+      "epoch": 35,
+      "train_cost": 17572.55154265889,
+      "val_cost": 3829.410759081111,
+      "val_savings_pct": 27.41925549705353
+    },
+    {
+      "epoch": 40,
+      "train_cost": 16992.603169391114,
+      "val_cost": 3766.541397012222,
+      "val_savings_pct": 28.61085007712417
+    },
+    {
+      "epoch": 45,
+      "train_cost": 17134.982387739998,
+      "val_cost": 3786.8024675300003,
+      "val_savings_pct": 28.226831836427547
+    },
+    {
+      "epoch": 50,
+      "train_cost": 17547.478871603336,
+      "val_cost": 3836.658626042222,
+      "val_savings_pct": 27.28188303606896
+    },
+    {
+      "epoch": 55,
+      "train_cost": 17557.694967554446,
+      "val_cost": 3792.357700941111,
+      "val_savings_pct": 28.121540708827848
+    },
+    {
+      "epoch": 60,
+      "train_cost": 17297.996611107777,
+      "val_cost": 3765.4841001311106,
+      "val_savings_pct": 28.630889555680948
+    }
+  ],
+  "model_path": "C:\\Users\\Rishi\\Desktop\\energy-rl\\models\\dqn_seed1.pt"
+}

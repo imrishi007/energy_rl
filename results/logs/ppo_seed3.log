@@ -1,0 +1,17 @@
+config: {'learning_rate': 0.001, 'ent_coef': 0.01}
+    step 10000: val 3,190 (best 3,190 @ 10000)
+    step 20000: val 4,163 (best 3,190 @ 10000)
+    step 30000: val 4,026 (best 3,190 @ 10000)
+    step 40000: val 3,595 (best 3,190 @ 10000)
+    step 50000: val 3,905 (best 3,190 @ 10000)
+    step 60000: val 3,556 (best 3,190 @ 10000)
+    step 70000: val 3,043 (best 3,043 @ 70000)
+    step 80000: val 3,195 (best 3,043 @ 70000)
+    step 90000: val 3,148 (best 3,043 @ 70000)
+    step 100000: val 3,026 (best 3,026 @ 100000)
+    step 110000: val 3,022 (best 3,022 @ 110000)
+    step 120000: val 3,036 (best 3,022 @ 110000)
+    step 130000: val 3,045 (best 3,022 @ 110000)
+    step 140000: val 3,068 (best 3,022 @ 110000)
+    step 150000: val 3,189 (best 3,022 @ 110000)
+seed 3: best val Rs 3,022 @ 110000 (42.7%) | saved C:\Users\Rishi\Desktop\energy-rl\models\ppo_seed3.zip | 386.5s
