@@ -61,23 +61,26 @@ as an optional lightweight baseline, but it is not part of the main comparison.
 - 5 random seeds per learning method; results report mean and spread.
 - All methods share the same physics, reward, state, and action space.
 
-## Results (held-out test set)
+## Results (corrected)
 
-No-battery cost: Rs 3,270.
+| Policy | Savings against no battery |
+|---|---:|
+| Best simple rule | 25.5% |
+| **PPO** (five seeds, 1.5 pp standard deviation) | **29.2%** |
+| Perfect foresight (dynamic programming) | 41.2% |
 
-| Policy | Cost (Rs) | Savings | Std | Train time | Seeds |
-|---|---|---|---|---|---|
-| Rule-based (fixed) | 2,804 | 14.2% | — | — | 1 |
-| Percentile heuristic (X=25) | 2,764 | 15.5% | — | — | 1 |
-| DQN | 1,521 | 53.5% | 10.2 pp | 411 s | 5 |
-| SAC (discrete-action) | 1,346 | 58.9% | 5.4 pp | 1,090 s | 5 |
-| PPO | 614 | 81.2% | 1.4 pp | 387 s | 5 |
-| DP optimum (foresight) | 543 | 83.4% | — | — | 1 |
+Real prices and solar output, synthetic household load.
 
-PPO is the best learned method: 81.2% mean savings, closing 97% of the gap to the
-dynamic-programming optimum, with the lowest variance across seeds. SAC is second
-at 58.9% (5 seeds, 80k environment steps), slightly ahead of DQN at 53.5%.
-Full details in `results/comparison.md`; figures in `results/figures/`.
+### Correction
+
+An earlier version of this README reported 81.2% savings for PPO. That number was
+wrong. The battery was reset to half full every midnight, so each day began with
+energy nobody had paid for, and even a policy that never charged appeared to save
+money. With that fixed, PPO saves 29.2%.
+
+The files in `results/` and `docs/`, `project_report.tex` and the saved checkpoints
+come from the earlier run and still show the old numbers, including those for DQN
+and SAC.
 
 ## Project layout
 
